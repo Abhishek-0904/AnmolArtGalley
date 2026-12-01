@@ -105,7 +105,6 @@ app.get('/api/settings', async (req, res) => {
       artistTitle: s.artist_title,
       artistBio: s.artist_bio,
       announcement: s.announcement,
-      adminPassword: s.admin_password,
       upiId: s.upi_id || 'dilipbhai-bhargav@ptyes',
       upiName: s.upi_name || 'ANMOL ARTS GALLERY',
     });
@@ -169,6 +168,105 @@ app.put('/api/settings', async (req, res) => {
   } catch (err) {
     console.error('Error updating settings:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// 2B. ADMIN AUTH ROUTES (Rate-Limited)
+// ==========================================
+const adminLoginAttempts = new Map();
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+
+async function getStoredAdminPassword(pool) {
+  if (process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim() !== '') {
+    return process.env.ADMIN_PASSWORD.trim();
+  }
+  if (pool) {
+    try {
+      const [rows] = await pool.query('SELECT admin_password FROM `settings` LIMIT 1');
+      if (rows.length > 0 && rows[0].admin_password) {
+        return rows[0].admin_password;
+      }
+    } catch {}
+  }
+  return 'AnmolArtGallery';
+}
+
+app.post('/api/admin/login', async (req, res) => {
+  try {
+    const clientIp = req.ip || req.headers['x-forwarded-for'] || 'unknown';
+    const now = Date.now();
+    const record = adminLoginAttempts.get(clientIp);
+
+    if (record && record.lockUntil && record.lockUntil > now) {
+      const lockedSeconds = Math.ceil((record.lockUntil - now) / 1000);
+      return res.status(429).json({
+        success: false,
+        lockedSeconds,
+        error: `Too many failed attempts. Try again in ${lockedSeconds}s.`
+      });
+    }
+
+    const { password } = req.body || {};
+    if (typeof password !== 'string' || password.trim() === '') {
+      return res.status(400).json({ success: false, error: 'Password is required.' });
+    }
+
+    const expected = await getStoredAdminPassword(req.pool);
+    if (password.trim() === expected) {
+      adminLoginAttempts.delete(clientIp);
+      return res.json({ success: true });
+    }
+
+    const prevCount = record && (!record.lockUntil || record.lockUntil <= now) ? record.count : 0;
+    const nextCount = prevCount + 1;
+    if (nextCount >= MAX_LOGIN_ATTEMPTS) {
+      const lockUntil = now + LOGIN_LOCK_MS;
+      adminLoginAttempts.set(clientIp, { count: nextCount, lockUntil });
+      const lockedSeconds = Math.ceil(LOGIN_LOCK_MS / 1000);
+      return res.status(429).json({
+        success: false,
+        lockedSeconds,
+        error: `Too many failed attempts. Locked for ${Math.ceil(LOGIN_LOCK_MS / 60000)} minutes.`
+      });
+    }
+
+    adminLoginAttempts.set(clientIp, { count: nextCount, lockUntil: 0 });
+    return res.status(401).json({
+      success: false,
+      attemptsRemaining: MAX_LOGIN_ATTEMPTS - nextCount,
+      error: 'Incorrect password.'
+    });
+  } catch (err) {
+    console.error('Error in admin login:', err);
+    res.status(500).json({ success: false, error: 'Authentication error' });
+  }
+});
+
+app.put('/api/admin/password', async (req, res) => {
+  try {
+    const pool = req.pool;
+    if (!pool) return res.status(503).json({ success: false, error: 'Database not connected' });
+
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword || newPassword.trim().length < 6) {
+      return res.status(400).json({
+        success: false,
+        error: 'New password must be at least 6 characters.'
+      });
+    }
+
+    const expected = await getStoredAdminPassword(pool);
+    if (currentPassword.trim() !== expected) {
+      return res.status(401).json({ success: false, error: 'Current password is incorrect.' });
+    }
+
+    await pool.query('UPDATE `settings` SET admin_password = ? WHERE id = 1', [newPassword.trim()]);
+    res.json({ success: true, message: 'Admin password updated successfully.' });
+  } catch (err) {
+    console.error('Error updating admin password:', err);
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

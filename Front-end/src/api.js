@@ -55,6 +55,41 @@ export const api = {
     }
   },
 
+  // 2B. Admin Auth
+  async adminLogin(password) {
+    try {
+      const res = await fetch(`${API_BASE}/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      if (res.status === 404 || res.status >= 500) {
+        return { ok: false, status: res.status, notSupported: true };
+      }
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, data };
+    } catch (err) {
+      return { ok: false, status: 0, notSupported: true, error: err.message };
+    }
+  },
+
+  async changeAdminPassword(currentPassword, newPassword) {
+    try {
+      const res = await fetch(`${API_BASE}/admin/password`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      if (res.status === 404 || res.status >= 500) {
+        return { ok: false, status: res.status, notSupported: true };
+      }
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, data };
+    } catch (err) {
+      return { ok: false, status: 0, notSupported: true, error: err.message };
+    }
+  },
+
   // 3. Artworks
   async getArtworks() {
     try {

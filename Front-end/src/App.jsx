@@ -42,7 +42,53 @@ const DEFAULT_SETTINGS = {
   upiName: 'ANMOL ARTS GALLERY'
 };
 
-const ADMIN_PASSWORD = 'admin'; // Default login password
+// Default admin password hash (SHA-256) - never expose plain password in frontend UI
+const DEFAULT_ADMIN_HASH = '5c2ce134b69b3ffacf7dda49f9cdd3efdc0b94caf9a0322a3daa1527bbd0174f';
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCKOUT_SECONDS = 60;
+
+function sha256Hex(str) {
+  const bytes = new TextEncoder().encode(str);
+  const K = [
+    1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
+    3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
+    3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
+    2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895,
+    666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
+    2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
+    430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
+    1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298
+  ];
+  const H = [
+    1779033703, 3144134277, 1013904242, 2773480762,
+    1359893119, 2600822924, 528734635, 1541459225
+  ];
+  const l = bytes.length * 8;
+  const p = new Uint8Array(((bytes.length + 9 + 63) >> 6) << 6);
+  p.set(bytes);
+  p[bytes.length] = 0x80;
+  const dv = new DataView(p.buffer);
+  dv.setUint32(p.length - 4, l >>> 0, false);
+  dv.setUint32(p.length - 8, Math.floor(l / 4294967296), false);
+  const w = new Uint32Array(64);
+  const r = (n, x) => (x >>> n) | (x << (32 - n));
+  for (let i = 0; i < p.length; i += 64) {
+    for (let j = 0; j < 16; j++) w[j] = dv.getUint32(i + j * 4, false);
+    for (let j = 16; j < 64; j++) {
+      w[j] = (r(17, w[j - 2]) ^ r(19, w[j - 2]) ^ (w[j - 2] >>> 10)) + w[j - 7] +
+        (r(7, w[j - 15]) ^ r(18, w[j - 15]) ^ (w[j - 15] >>> 3)) + w[j - 16] | 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let j = 0; j < 64; j++) {
+      const t1 = h + (r(6, e) ^ r(11, e) ^ r(25, e)) + ((e & f) ^ (~e & g)) + K[j] + w[j] | 0;
+      const t2 = (r(2, a) ^ r(13, a) ^ r(22, a)) + ((a & b) ^ (a & c) ^ (b & c)) | 0;
+      h = g; g = f; f = e; e = d + t1 | 0; d = c; c = b; b = a; a = t1 + t2 | 0;
+    }
+    H[0] = H[0] + a | 0; H[1] = H[1] + b | 0; H[2] = H[2] + c | 0; H[3] = H[3] + d | 0;
+    H[4] = H[4] + e | 0; H[5] = H[5] + f | 0; H[6] = H[6] + g | 0; H[7] = H[7] + h | 0;
+  }
+  return Array.from(H).map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
+}
 
 export default function App() {
   // 1. Dynamic Settings State
@@ -110,6 +156,20 @@ export default function App() {
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
   const [loginPasswordInput, setLoginPasswordInput] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
+  const [lockRemainingSec, setLockRemainingSec] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('anmol_admin_lock') || '{}');
+      if (saved.lockUntil && saved.lockUntil > Date.now()) {
+        return Math.ceil((saved.lockUntil - Date.now()) / 1000);
+      }
+    } catch {}
+    return 0;
+  });
+  const [currentPassInput, setCurrentPassInput] = useState('');
+  const [newPassInput, setNewPassInput] = useState('');
+  const [confirmPassInput, setConfirmPassInput] = useState('');
+  const [passChangeStatus, setPassChangeStatus] = useState('');
   const [isAdminDashboardOpen, setIsAdminDashboardOpen] = useState(false);
   const [adminTab, setAdminTab] = useState('artworks'); // 'artworks', 'orders', 'reviews', 'settings'
   const [adminArtworkFilter, setAdminArtworkFilter] = useState('all'); // 'all', 'sale', 'completed'
@@ -340,30 +400,106 @@ export default function App() {
     localStorage.setItem('kalakriti_is_admin', isAdmin ? 'true' : 'false');
   }, [isAdmin]);
 
-  // Secret Admin Access via URL hash (#admin) or Keyboard (Ctrl+Shift+A / Alt+A)
+  const SECRET_URL_HASH = '#anmol-studio';
+  const SECRET_KEY_PHRASE = 'anmolpanel';
+
+  const openSecretAdminPortal = () => {
+    if (localStorage.getItem('kalakriti_is_admin') === 'true') {
+      setIsAdminDashboardOpen(true);
+    } else {
+      setIsAdminLoginOpen(true);
+    }
+  };
+
+  // Secret Admin Access via private URL (#anmol-studio), Keyboard (Ctrl+Shift+A / Alt+A), or typing secret phrase
   useEffect(() => {
-    const handleHash = () => {
-      if (window.location.hash === '#admin') {
-        setIsAdminLoginOpen(true);
+    const checkAdminAccess = () => {
+      if (window.location.hash === SECRET_URL_HASH) {
+        openSecretAdminPortal();
       }
     };
-    handleHash();
-    window.addEventListener('hashchange', handleHash);
+    checkAdminAccess();
+    window.addEventListener('hashchange', checkAdminAccess);
 
+    let typedBuffer = '';
     const handleKeyDown = (e) => {
-      // Ctrl+Shift+A or Alt+A opens Admin Login secretly
+      // 1. Ctrl+Shift+A or Alt+A opens Admin Login secretly
       if ((e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a') || (e.altKey && e.key.toLowerCase() === 'a')) {
         e.preventDefault();
-        setIsAdminLoginOpen(true);
+        openSecretAdminPortal();
+        return;
+      }
+
+      // 2. Typing secret phrase outside inputs opens Admin Login
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.key && e.key.length === 1) {
+        typedBuffer = (typedBuffer + e.key.toLowerCase()).slice(-SECRET_KEY_PHRASE.length);
+        if (typedBuffer === SECRET_KEY_PHRASE) {
+          typedBuffer = '';
+          openSecretAdminPortal();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      window.removeEventListener('hashchange', handleHash);
+      window.removeEventListener('hashchange', checkAdminAccess);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
+
+  // Countdown timer for admin login lockout
+  useEffect(() => {
+    if (lockRemainingSec <= 0) return;
+    const timer = setInterval(() => {
+      setLockRemainingSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [lockRemainingSec]);
+
+  // Secret 2-second Long-Press on Header Logo (great for mobile & desktop)
+  const logoHoldTimerRef = React.useRef(null);
+  const logoHoldTriggeredRef = React.useRef(false);
+  const startLogoHold = () => {
+    logoHoldTriggeredRef.current = false;
+    if (logoHoldTimerRef.current) clearTimeout(logoHoldTimerRef.current);
+    logoHoldTimerRef.current = setTimeout(() => {
+      logoHoldTriggeredRef.current = true;
+      openSecretAdminPortal();
+    }, 2000);
+  };
+  const cancelLogoHold = () => {
+    if (logoHoldTimerRef.current) {
+      clearTimeout(logoHoldTimerRef.current);
+      logoHoldTimerRef.current = null;
+    }
+  };
+
+  // Secret 5-tap gesture on footer copyright (no visible hint for regular users)
+  const tapTrackerRef = React.useRef({ count: 0, lastTap: 0 });
+  const handleSecretCopyrightTap = () => {
+    const now = Date.now();
+    if (now - tapTrackerRef.current.lastTap > 2000) {
+      tapTrackerRef.current.count = 1;
+    } else {
+      tapTrackerRef.current.count += 1;
+    }
+    tapTrackerRef.current.lastTap = now;
+    if (tapTrackerRef.current.count >= 5) {
+      tapTrackerRef.current.count = 0;
+      openSecretAdminPortal();
+    }
+  };
+
+  const closeAdminLoginModal = () => {
+    setIsAdminLoginOpen(false);
+    setLoginError('');
+    setLoginPasswordInput('');
+    if (window.location.hash === SECRET_URL_HASH) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  };
 
   const handleSubmitFeedback = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -421,17 +557,112 @@ export default function App() {
   };
 
   // --- Admin Login & Logout ---
-  const handleAdminLogin = (e) => {
+  const recordFailedLoginAttempt = (customLockSeconds) => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('anmol_admin_lock') || '{}');
+      const nextAttempts = (saved.attempts || 0) + 1;
+      if (customLockSeconds || nextAttempts >= MAX_LOGIN_ATTEMPTS) {
+        const secs = customLockSeconds || LOGIN_LOCKOUT_SECONDS;
+        const lockUntil = Date.now() + secs * 1000;
+        localStorage.setItem('anmol_admin_lock', JSON.stringify({ attempts: 0, lockUntil }));
+        setLockRemainingSec(secs);
+        setLoginError(`Too many failed attempts. Locked for ${secs} seconds.`);
+      } else {
+        localStorage.setItem('anmol_admin_lock', JSON.stringify({ attempts: nextAttempts, lockUntil: 0 }));
+        setLoginError(`Incorrect password. (${MAX_LOGIN_ATTEMPTS - nextAttempts} attempts left)`);
+      }
+    } catch {
+      setLoginError('Incorrect password.');
+    }
+  };
+
+  const handleAdminLogin = async (e) => {
     e.preventDefault();
-    if (loginPasswordInput.trim() === ADMIN_PASSWORD) {
-      setIsAdmin(true);
-      setIsAdminLoginOpen(false);
-      setLoginPasswordInput('');
-      setLoginError('');
-      setIsAdminDashboardOpen(true);
-      showToast('Welcome, Artist! Admin Mode Activated.');
+    if (lockRemainingSec > 0 || loginSubmitting) return;
+
+    const entered = loginPasswordInput.trim();
+    if (!entered) {
+      setLoginError('Please enter password.');
+      return;
+    }
+
+    setLoginSubmitting(true);
+    setLoginError('');
+
+    try {
+      const res = await api.adminLogin(entered);
+
+      let authenticated = false;
+      if (res.ok && res.data?.success) {
+        authenticated = true;
+      } else if (res.status === 429) {
+        recordFailedLoginAttempt(res.data?.lockedSeconds || LOGIN_LOCKOUT_SECONDS);
+        setLoginSubmitting(false);
+        return;
+      } else if (res.status === 401) {
+        recordFailedLoginAttempt();
+        setLoginSubmitting(false);
+        return;
+      } else if (res.notSupported) {
+        const expectedHash = localStorage.getItem('anmol_admin_hash') || DEFAULT_ADMIN_HASH;
+        authenticated = sha256Hex(entered) === expectedHash;
+      }
+
+      if (authenticated) {
+        localStorage.removeItem('anmol_admin_lock');
+        setLockRemainingSec(0);
+        setIsAdmin(true);
+        closeAdminLoginModal();
+        setIsAdminDashboardOpen(true);
+        showToast('Welcome, Artist! Admin Mode Activated.');
+      } else {
+        recordFailedLoginAttempt();
+      }
+    } finally {
+      setLoginSubmitting(false);
+    }
+  };
+
+  const handleChangeAdminPassword = async (e) => {
+    e.preventDefault();
+    setPassChangeStatus('');
+    if (!currentPassInput || !newPassInput) {
+      setPassChangeStatus('error:Kripya current aur new password dono dalein.');
+      return;
+    }
+    if (newPassInput.trim().length < 6) {
+      setPassChangeStatus('error:Naya password kam se kam 6 characters ka hona chahiye.');
+      return;
+    }
+    if (newPassInput !== confirmPassInput) {
+      setPassChangeStatus('error:New password aur Confirm password match nahi kar rahe.');
+      return;
+    }
+
+    const res = await api.changeAdminPassword(currentPassInput.trim(), newPassInput.trim());
+    if (res.ok && res.data?.success) {
+      localStorage.setItem('anmol_admin_hash', sha256Hex(newPassInput.trim()));
+      setCurrentPassInput('');
+      setNewPassInput('');
+      setConfirmPassInput('');
+      setPassChangeStatus('success:Admin password successfully update ho gaya!');
+      showToast('🔐 Admin password updated!');
+    } else if (res.status === 401) {
+      setPassChangeStatus('error:Current password galat hai.');
+    } else if (res.notSupported) {
+      const expectedHash = localStorage.getItem('anmol_admin_hash') || DEFAULT_ADMIN_HASH;
+      if (sha256Hex(currentPassInput.trim()) !== expectedHash) {
+        setPassChangeStatus('error:Current password galat hai.');
+        return;
+      }
+      localStorage.setItem('anmol_admin_hash', sha256Hex(newPassInput.trim()));
+      setCurrentPassInput('');
+      setNewPassInput('');
+      setConfirmPassInput('');
+      setPassChangeStatus('success:Admin password locally update ho gaya!');
+      showToast('🔐 Admin password updated!');
     } else {
-      setLoginError('Invalid password. Default password is: admin');
+      setPassChangeStatus(`error:${res.data?.error || 'Password update failed.'}`);
     }
   };
 
@@ -958,8 +1189,29 @@ export default function App() {
       <header className="sticky top-0 z-40 bg-[#FAF7F2]/95 backdrop-blur-md border-b border-[#E8E5DF] transition-all">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between">
           
-          {/* Dynamic Logo & Name */}
-          <a href="#" className="flex items-center gap-2.5 sm:gap-3 group">
+          {/* Dynamic Logo & Name (Hold 2s for secret admin access) */}
+          <a
+            href="#"
+            onMouseDown={startLogoHold}
+            onMouseUp={cancelLogoHold}
+            onMouseLeave={cancelLogoHold}
+            onTouchStart={startLogoHold}
+            onTouchEnd={cancelLogoHold}
+            onTouchCancel={cancelLogoHold}
+            onContextMenu={(e) => {
+              if (logoHoldTimerRef.current || logoHoldTriggeredRef.current) {
+                e.preventDefault();
+              }
+            }}
+            onClick={(e) => {
+              if (logoHoldTriggeredRef.current) {
+                e.preventDefault();
+                logoHoldTriggeredRef.current = false;
+              }
+            }}
+            style={{ WebkitTouchCallout: 'none' }}
+            className="flex items-center gap-2.5 sm:gap-3 group select-none"
+          >
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-[#1A1816] flex items-center justify-center font-serif text-lg sm:text-xl font-bold bg-[#1A1816] text-[#FAF7F2] group-hover:bg-[#B87333] transition shadow-sm shrink-0">
               {settings.logoLetter || 'A'}
             </div>
@@ -1100,20 +1352,18 @@ export default function App() {
                 <span>⭐ Give Order Feedback / Review</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setIsMobileMenuOpen(false);
-                  if (isAdmin) {
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
                     setIsAdminDashboardOpen(true);
-                  } else {
-                    setIsAdminLoginOpen(true);
-                  }
-                }}
-                className="w-full py-2 bg-[#FAF7F2] hover:bg-[#E8E5DF] text-[#1A1816] border border-[#E8E5DF] rounded-xl font-bold flex items-center justify-center gap-1.5 transition"
-              >
-                <span>{isAdmin ? '👑 Open Artist Dashboard' : '🔒 Artist Admin Login'}</span>
-              </button>
+                  }}
+                  className="w-full py-2 bg-[#FAF7F2] hover:bg-[#E8E5DF] text-[#1A1816] border border-[#E8E5DF] rounded-xl font-bold flex items-center justify-center gap-1.5 transition"
+                >
+                  <span>👑 Open Artist Dashboard</span>
+                </button>
+              )}
             </div>
 
             <div className="pt-2">
@@ -1237,8 +1487,8 @@ export default function App() {
                 <p className="text-[#6B6560] text-xs sm:text-sm mt-1">Single-piece original handmade sketches ready for direct delivery.</p>
               </div>
 
-              {/* Horizontal Scrollable Categories on Mobile */}
-              <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-none sm:flex-wrap">
+              {/* Responsive Wrapping Categories (All visible without horizontal scroll on Mobile) */}
+              <div className="flex flex-wrap gap-2">
                 {[
                   { id: 'all', label: 'All Artworks' },
                   { id: 'sketch', label: 'Sketch' },
@@ -1249,7 +1499,7 @@ export default function App() {
                   <button
                     key={cat.id}
                     onClick={() => setActiveCategory(cat.id)}
-                    className={`whitespace-nowrap px-4 py-2 rounded-full border text-xs font-bold uppercase transition flex-shrink-0 flex items-center gap-1.5 ${
+                    className={`whitespace-nowrap px-3.5 py-2 sm:px-4 rounded-full border text-[11px] sm:text-xs font-bold uppercase transition flex items-center gap-1.5 ${
                       activeCategory === cat.id
                         ? 'bg-[#1A1816] text-white border-[#1A1816] shadow-sm'
                         : 'bg-white text-[#3D3935] border-[#E8E5DF] hover:border-[#1A1816]'
@@ -1816,19 +2066,15 @@ export default function App() {
                   <span>⭐ Write a Review / Feedback</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isAdmin) {
-                      setIsAdminDashboardOpen(true);
-                    } else {
-                      setIsAdminLoginOpen(true);
-                    }
-                  }}
-                  className="px-3.5 py-1.5 bg-[#2A2724] hover:bg-[#3D3935] text-[#FAF7F2] border border-[#3D3935] rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
-                >
-                  <span>{isAdmin ? '👑 Artist Dashboard' : '🔒 Artist Admin Login'}</span>
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setIsAdminDashboardOpen(true)}
+                    className="px-3.5 py-1.5 bg-[#2A2724] hover:bg-[#3D3935] text-[#FAF7F2] border border-[#3D3935] rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
+                  >
+                    <span>👑 Artist Dashboard</span>
+                  </button>
+                )}
               </div>
 
               {/* Secret Admin Portal Link (Only visible when logged in) */}
@@ -1845,13 +2091,7 @@ export default function App() {
             </div>
           </div>
           <p className="pt-4 text-xs text-[#6B6560] text-center select-none">
-            <span
-              onClick={() => setIsAdminLoginOpen(true)}
-              className="cursor-default hover:text-[#FAF7F2] transition"
-              title=""
-            >
-              ©
-            </span>{' '}
+            <span onClick={handleSecretCopyrightTap}>©</span>{' '}
             2026 {settings.studioName}. All rights reserved.
           </p>
         </div>
@@ -1881,16 +2121,13 @@ export default function App() {
       </div>
 
       {/* ======================================================== */}
-      {/* 🔐 ARTIST ADMIN LOGIN MODAL */}
+      {/* 🔐 ARTIST ADMIN LOGIN MODAL (PRIVATE ACCESS ONLY) */}
       {/* ======================================================== */}
       {isAdminLoginOpen && (
         <div className="fixed inset-0 z-50 bg-[#1A1816]/80 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
           <div className="bg-white rounded-3xl max-w-sm w-full p-6 sm:p-7 shadow-2xl border border-[#E8E5DF] relative">
             <button 
-              onClick={() => {
-                setIsAdminLoginOpen(false);
-                setLoginError('');
-              }} 
+              onClick={closeAdminLoginModal} 
               className="absolute top-4 right-4 text-[#6B6560] hover:text-[#1A1816] font-bold text-lg"
             >
               ✕
@@ -1902,7 +2139,7 @@ export default function App() {
               </div>
               <h3 className="font-serif text-2xl font-bold text-[#1A1816]">Artist Admin Login</h3>
               <p className="text-xs text-[#6B6560] mt-1">
-                Enter your password to manage sketches, view customer orders & edit studio settings.
+                Authorized studio access only.
               </p>
             </div>
 
@@ -1915,25 +2152,33 @@ export default function App() {
                   type="password"
                   value={loginPasswordInput}
                   onChange={(e) => setLoginPasswordInput(e.target.value)}
-                  placeholder="Enter password (default: admin)"
-                  className="w-full bg-[#FAF7F2] border border-[#E8E5DF] rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#1A1816]"
+                  placeholder="Enter admin password"
+                  disabled={lockRemainingSec > 0 || loginSubmitting}
+                  className="w-full bg-[#FAF7F2] border border-[#E8E5DF] rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#1A1816] disabled:opacity-60"
                   autoFocus
                 />
-                {loginError && (
-                  <p className="text-[11px] text-red-600 font-semibold mt-1.5">{loginError}</p>
+                {lockRemainingSec > 0 ? (
+                  <p className="text-[11px] text-red-600 font-semibold mt-1.5">
+                    Too many wrong attempts. Try again in {lockRemainingSec}s.
+                  </p>
+                ) : (
+                  loginError && (
+                    <p className="text-[11px] text-red-600 font-semibold mt-1.5">{loginError}</p>
+                  )
                 )}
               </div>
 
               <button
                 type="submit"
-                className="w-full py-3.5 bg-[#1A1816] hover:bg-[#B87333] text-white rounded-xl text-xs font-bold shadow transition"
+                disabled={lockRemainingSec > 0 || loginSubmitting}
+                className="w-full py-3.5 bg-[#1A1816] hover:bg-[#B87333] text-white rounded-xl text-xs font-bold shadow transition disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Log In to Admin Dashboard
+                {lockRemainingSec > 0
+                  ? `Locked (${lockRemainingSec}s)`
+                  : loginSubmitting
+                    ? 'Verifying...'
+                    : 'Log In to Admin Dashboard'}
               </button>
-              
-              <p className="text-[11px] text-center text-[#6B6560]">
-                Default Password: <code className="bg-[#FAF7F2] px-1.5 py-0.5 rounded font-bold text-[#1A1816]">admin</code>
-              </p>
             </form>
           </div>
         </div>
@@ -2455,6 +2700,60 @@ export default function App() {
                       </button>
                     </div>
                   </form>
+
+                  {/* Change Admin Password Section */}
+                  <div className="pt-6 border-t border-[#E8E5DF] space-y-4">
+                    <div>
+                      <h4 className="font-bold text-sm text-[#1A1816] flex items-center gap-1.5">
+                        <span>🔐</span>
+                        <span>Change Admin Password</span>
+                      </h4>
+                      <p className="text-[11px] text-[#6B6560]">
+                        Apne admin dashboard ke liye naya private password set karein (minimum 6 characters).
+                      </p>
+                    </div>
+
+                    <form onSubmit={handleChangeAdminPassword} className="space-y-3 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <input
+                          type="password"
+                          value={currentPassInput}
+                          onChange={(e) => setCurrentPassInput(e.target.value)}
+                          placeholder="Current Password"
+                          className="w-full bg-[#FAF7F2] border border-[#E8E5DF] rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-[#1A1816]"
+                        />
+                        <input
+                          type="password"
+                          value={newPassInput}
+                          onChange={(e) => setNewPassInput(e.target.value)}
+                          placeholder="New Password (min 6 chars)"
+                          className="w-full bg-[#FAF7F2] border border-[#E8E5DF] rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-[#1A1816]"
+                        />
+                        <input
+                          type="password"
+                          value={confirmPassInput}
+                          onChange={(e) => setConfirmPassInput(e.target.value)}
+                          placeholder="Confirm New Password"
+                          className="w-full bg-[#FAF7F2] border border-[#E8E5DF] rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-[#1A1816]"
+                        />
+                      </div>
+
+                      {passChangeStatus && (
+                        <p className={`text-[11px] font-semibold ${
+                          passChangeStatus.startsWith('success:') ? 'text-emerald-700' : 'text-red-600'
+                        }`}>
+                          {passChangeStatus.replace(/^(success:|error:)/, '')}
+                        </p>
+                      )}
+
+                      <button
+                        type="submit"
+                        className="px-5 py-2.5 bg-[#B87333] hover:bg-[#8C5220] text-white font-bold rounded-xl text-xs shadow transition cursor-pointer"
+                      >
+                        Update Admin Password
+                      </button>
+                    </form>
+                  </div>
                 </div>
               )}
 
