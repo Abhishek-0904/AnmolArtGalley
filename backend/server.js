@@ -104,6 +104,7 @@ app.get('/api/settings', async (req, res) => {
       artistName: s.artist_name,
       artistTitle: s.artist_title,
       artistBio: s.artist_bio,
+      artistQuote: s.artist_quote || 'Har sketch me ek aisi rooh hoti hai jo digital print me kabhi nahi aa sakti.',
       announcement: s.announcement,
       upiId: s.upi_id || 'dilipbhai-bhargav@ptyes',
       upiName: s.upi_name || 'ANMOL ARTS GALLERY',
@@ -125,7 +126,7 @@ app.put('/api/settings', async (req, res) => {
         `UPDATE \`settings\` SET 
           studio_name = ?, tagline = ?, logo_letter = ?, whatsapp_number = ?, 
           instagram_handle = ?, instagram_url = ?, artist_name = ?, artist_title = ?, 
-          artist_bio = ?, announcement = ?, upi_id = ?, upi_name = ?
+          artist_bio = ?, artist_quote = ?, announcement = ?, upi_id = ?, upi_name = ?
          WHERE id = 1`,
         [
           s.studioName,
@@ -137,6 +138,7 @@ app.put('/api/settings', async (req, res) => {
           s.artistName,
           s.artistTitle,
           s.artistBio,
+          s.artistQuote || 'Har sketch me ek aisi rooh hoti hai jo digital print me kabhi nahi aa sakti.',
           s.announcement,
           s.upiId || 'dilipbhai-bhargav@ptyes',
           s.upiName || 'ANMOL ARTS GALLERY',

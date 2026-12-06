@@ -63,7 +63,7 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password }),
       });
-      if (res.status === 404 || res.status >= 500) {
+      if (!res.ok && res.status !== 401 && res.status !== 429) {
         return { ok: false, status: res.status, notSupported: true };
       }
       const data = await res.json().catch(() => ({}));
@@ -80,7 +80,7 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ currentPassword, newPassword }),
       });
-      if (res.status === 404 || res.status >= 500) {
+      if (!res.ok && res.status !== 401 && res.status !== 429) {
         return { ok: false, status: res.status, notSupported: true };
       }
       const data = await res.json().catch(() => ({}));

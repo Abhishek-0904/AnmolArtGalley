@@ -37,6 +37,7 @@ const DEFAULT_SETTINGS = {
   artistName: 'Anmol',
   artistTitle: 'Lead Fine Artist & Charcoal Specialist',
   artistBio: 'Main pichle 8 saalon se professional charcoal & graphite portrait artist hoon. Mera har artwork 300 GSM Fabriano acid-free paper par premium pencils se banaya jata hai.',
+  artistQuote: 'Har sketch me ek aisi rooh hoti hai jo digital print me kabhi nahi aa sakti.',
   announcement: 'Taking Custom Portrait Orders | Free Safe Wooden Packing',
   upiId: 'dilipbhai-bhargav@ptyes',
   upiName: 'ANMOL ARTS GALLERY'
@@ -300,6 +301,14 @@ export default function App() {
           }
           if (!dbSettings.upiName) {
             dbSettings.upiName = 'ANMOL ARTS GALLERY';
+          }
+          if (!dbSettings.artistQuote) {
+            try {
+              const localSaved = JSON.parse(localStorage.getItem('anmol_settings') || '{}');
+              dbSettings.artistQuote = localSaved.artistQuote || DEFAULT_SETTINGS.artistQuote;
+            } catch {
+              dbSettings.artistQuote = DEFAULT_SETTINGS.artistQuote;
+            }
           }
           setSettings(dbSettings);
         }
@@ -1888,9 +1897,23 @@ export default function App() {
               </div>
 
               <div className="lg:col-span-7 space-y-4 sm:space-y-5 text-center lg:text-left">
-                <span className="text-xs font-semibold tracking-wider text-[#B87333] uppercase">Behind The Artwork</span>
+                <div className="flex items-center justify-center lg:justify-start gap-2.5">
+                  <span className="text-xs font-semibold tracking-wider text-[#B87333] uppercase">Behind The Artwork</span>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminTab('settings');
+                        setIsAdminDashboardOpen(true);
+                      }}
+                      className="px-2.5 py-0.5 bg-[#1A1816] hover:bg-[#B87333] text-white rounded-full text-[10px] font-bold transition cursor-pointer"
+                    >
+                      ✏️ Edit Text
+                    </button>
+                  )}
+                </div>
                 <h2 className="font-serif text-2xl sm:text-3xl md:text-4xl font-bold text-[#1A1816] leading-snug">
-                  "Har sketch me ek aisi rooh hoti hai jo digital print me kabhi nahi aa sakti."
+                  "{(settings.artistQuote || DEFAULT_SETTINGS.artistQuote).replace(/^["']|["']$/g, '')}"
                 </h2>
                 <p className="text-[#6B6560] text-xs sm:text-sm leading-relaxed">
                   {settings.artistBio}
@@ -2603,6 +2626,18 @@ export default function App() {
                         className="w-full bg-[#FAF7F2] border border-[#E8E5DF] rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#1A1816]"
                         required
                       />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-[#3D3935] mb-1">About Artist Quote (Big Heading)</label>
+                      <textarea
+                        rows="2"
+                        value={settings.artistQuote ?? DEFAULT_SETTINGS.artistQuote}
+                        onChange={(e) => setSettings({ ...settings, artistQuote: e.target.value })}
+                        placeholder="Har sketch me ek aisi rooh hoti hai jo digital print me kabhi nahi aa sakti."
+                        className="w-full bg-[#FAF7F2] border border-[#E8E5DF] rounded-xl p-3 text-xs leading-relaxed focus:outline-none focus:border-[#1A1816]"
+                      ></textarea>
+                      <p className="text-[10px] text-[#6B6560] mt-1">Ye quote "Behind The Artwork" heading ke roop me dikhega.</p>
                     </div>
 
                     <div>
