@@ -26,6 +26,17 @@ const DEFAULT_ARTWORKS = [
 // Pure dynamic reviews - no fake demo reviews
 const DEFAULT_REVIEWS = [];
 
+const DEFAULT_CUSTOM_PRICING = {
+  basePrice: 1499,
+  charcoalExtra: 200,
+  colorExtra: 500,
+  a3Extra: 600,
+  a2Extra: 1300,
+  face2Extra: 600,
+  face3Extra: 1100,
+  face4Extra: 1600,
+};
+
 // Default initial studio settings
 const DEFAULT_SETTINGS = {
   studioName: 'Anmol Art',
@@ -40,7 +51,8 @@ const DEFAULT_SETTINGS = {
   artistQuote: 'Har sketch me ek aisi rooh hoti hai jo digital print me kabhi nahi aa sakti.',
   announcement: 'Taking Custom Portrait Orders | Free Safe Wooden Packing',
   upiId: 'dilipbhai-bhargav@ptyes',
-  upiName: 'ANMOL ARTS GALLERY'
+  upiName: 'ANMOL ARTS GALLERY',
+  customPricing: { ...DEFAULT_CUSTOM_PRICING }
 };
 
 // Default admin password hash (SHA-256) - never expose plain password in frontend UI
@@ -109,6 +121,7 @@ export default function App() {
         if (parsed.whatsappNumber === '919876543210' || !parsed.whatsappNumber || parsed.whatsappNumber === '9876543210') {
           parsed.whatsappNumber = '916352700572';
         }
+        parsed.customPricing = { ...DEFAULT_CUSTOM_PRICING, ...(parsed.customPricing || {}) };
         return parsed;
       }
       return DEFAULT_SETTINGS;
@@ -309,6 +322,16 @@ export default function App() {
             } catch {
               dbSettings.artistQuote = DEFAULT_SETTINGS.artistQuote;
             }
+          }
+          if (!dbSettings.customPricing) {
+            try {
+              const localSaved = JSON.parse(localStorage.getItem('anmol_settings') || '{}');
+              dbSettings.customPricing = { ...DEFAULT_CUSTOM_PRICING, ...(localSaved.customPricing || {}) };
+            } catch {
+              dbSettings.customPricing = { ...DEFAULT_CUSTOM_PRICING };
+            }
+          } else {
+            dbSettings.customPricing = { ...DEFAULT_CUSTOM_PRICING, ...dbSettings.customPricing };
           }
           setSettings(dbSettings);
         }
@@ -837,18 +860,20 @@ export default function App() {
   };
 
   // --- Custom Portrait Dynamic Price Calculation ---
-  const calculateCustomPrice = () => {
-    let base = 1499;
-    if (customMedium === 'charcoal') base += 200;
-    if (customMedium === 'color') base += 500;
+  const customPricing = { ...DEFAULT_CUSTOM_PRICING, ...(settings.customPricing || {}) };
 
-    if (customSize === 'A3') base += 600;
-    if (customSize === 'A2') base += 1300;
+  const calculateCustomPrice = () => {
+    let base = Number(customPricing.basePrice) || 0;
+    if (customMedium === 'charcoal') base += Number(customPricing.charcoalExtra) || 0;
+    if (customMedium === 'color') base += Number(customPricing.colorExtra) || 0;
+
+    if (customSize === 'A3') base += Number(customPricing.a3Extra) || 0;
+    if (customSize === 'A2') base += Number(customPricing.a2Extra) || 0;
 
     const f = parseInt(customFaces, 10);
-    if (f === 2) base += 600;
-    if (f === 3) base += 1100;
-    if (f >= 4) base += 1600;
+    if (f === 2) base += Number(customPricing.face2Extra) || 0;
+    if (f === 3) base += Number(customPricing.face3Extra) || 0;
+    if (f >= 4) base += Number(customPricing.face4Extra) || 0;
 
     return base;
   };
@@ -1704,7 +1729,21 @@ export default function App() {
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
             
             <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-12">
-              <span className="inline-block px-3 py-1 rounded-full bg-[#B87333]/10 text-[#B87333] text-xs font-bold uppercase tracking-wider mb-2">Personalized Commission</span>
+              <div className="flex items-center justify-center gap-2 mb-2">
+                <span className="inline-block px-3 py-1 rounded-full bg-[#B87333]/10 text-[#B87333] text-xs font-bold uppercase tracking-wider">Personalized Commission</span>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminTab('settings');
+                      setIsAdminDashboardOpen(true);
+                    }}
+                    className="px-2.5 py-1 bg-[#1A1816] hover:bg-[#B87333] text-white rounded-full text-[10px] font-bold transition cursor-pointer"
+                  >
+                    ✏️ Edit Prices
+                  </button>
+                )}
+              </div>
               <h2 className="font-serif text-2xl sm:text-3xl md:text-4xl font-bold text-[#1A1816]">Get a Custom Portrait Made From Your Photo</h2>
               <p className="text-[#6B6560] text-xs sm:text-sm mt-1 sm:mt-2">Turn any couple, family, wedding or pet photo into a realistic handmade pencil sketch.</p>
             </div>
@@ -1720,8 +1759,20 @@ export default function App() {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                     {[
                       { id: 'pencil', label: 'Graphite Pencil', sub: 'Classic Smooth' },
-                      { id: 'charcoal', label: 'Dark Charcoal', sub: '+₹200 Deep Shading' },
-                      { id: 'color', label: 'Color Pencil', sub: '+₹500 Vibrant' }
+                      {
+                        id: 'charcoal',
+                        label: 'Dark Charcoal',
+                        sub: Number(customPricing.charcoalExtra) > 0
+                          ? `+₹${Number(customPricing.charcoalExtra).toLocaleString('en-IN')} Deep Shading`
+                          : 'Deep Shading'
+                      },
+                      {
+                        id: 'color',
+                        label: 'Color Pencil',
+                        sub: Number(customPricing.colorExtra) > 0
+                          ? `+₹${Number(customPricing.colorExtra).toLocaleString('en-IN')} Vibrant`
+                          : 'Vibrant'
+                      }
                     ].map(st => (
                       <button
                         key={st.id}
@@ -1744,8 +1795,20 @@ export default function App() {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                     {[
                       { id: 'A4', label: 'A4 Size (Standard)', desc: '8.3 × 11.7 in · Single Face' },
-                      { id: 'A3', label: 'A3 Size (2x Area)', desc: '11.7 × 16.5 in · Double / Couple' },
-                      { id: 'A2', label: 'A2 Size (4x Grand)', desc: '16.5 × 23.4 in · Family / Big' }
+                      {
+                        id: 'A3',
+                        label: 'A3 Size (2x Area)',
+                        desc: Number(customPricing.a3Extra) > 0
+                          ? `11.7 × 16.5 in · +₹${Number(customPricing.a3Extra).toLocaleString('en-IN')}`
+                          : '11.7 × 16.5 in · Double / Couple'
+                      },
+                      {
+                        id: 'A2',
+                        label: 'A2 Size (4x Grand)',
+                        desc: Number(customPricing.a2Extra) > 0
+                          ? `16.5 × 23.4 in · +₹${Number(customPricing.a2Extra).toLocaleString('en-IN')}`
+                          : '16.5 × 23.4 in · Family / Big'
+                      }
                     ].map(sz => (
                       <button
                         key={sz.id}
@@ -1771,9 +1834,9 @@ export default function App() {
                     className="w-full bg-white border border-[#E8E5DF] rounded-xl px-3 py-2.5 text-xs sm:text-sm focus:outline-none focus:border-[#1A1816]"
                   >
                     <option value="1">1 Person / Single Face</option>
-                    <option value="2">2 Persons / Couple (+₹600)</option>
-                    <option value="3">3 Persons / Family (+₹1,100)</option>
-                    <option value="4">4+ Persons / Group (+₹1,600)</option>
+                    <option value="2">2 Persons / Couple (+₹{Number(customPricing.face2Extra).toLocaleString('en-IN')})</option>
+                    <option value="3">3 Persons / Family (+₹{Number(customPricing.face3Extra).toLocaleString('en-IN')})</option>
+                    <option value="4">4+ Persons / Group (+₹{Number(customPricing.face4Extra).toLocaleString('en-IN')})</option>
                   </select>
                 </div>
 
@@ -2670,6 +2733,74 @@ export default function App() {
                         className="w-full bg-[#FAF7F2] border border-[#E8E5DF] rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#1A1816]"
                       />
                       <p className="text-[10px] text-[#6B6560] mt-1">Header, About Artist aur Footer me Instagram link yahan se control hota hai.</p>
+                    </div>
+
+                    {/* Custom Portrait Pricing Controls (Option A: Base + Add-ons) */}
+                    <div className="pt-4 border-t border-[#E8E5DF] space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="font-bold text-sm text-[#1A1816] flex items-center gap-1.5">
+                            <span>💰</span>
+                            <span>Custom Portrait Price Settings</span>
+                          </h4>
+                          <p className="text-[11px] text-[#6B6560]">
+                            Apne custom portrait rates yahan se set karein — website par live update ho jayenge.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSettings({ ...settings, customPricing: { ...DEFAULT_CUSTOM_PRICING } })}
+                          className="text-[11px] font-semibold text-[#B87333] hover:underline cursor-pointer"
+                        >
+                          ↺ Reset Default Prices
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {[
+                          { key: 'basePrice', label: 'Base Price (A4 + Graphite + 1 Face) (₹)' },
+                          { key: 'charcoalExtra', label: 'Dark Charcoal Add-on (+₹)' },
+                          { key: 'colorExtra', label: 'Color Pencil Add-on (+₹)' },
+                          { key: 'a3Extra', label: 'A3 Paper Size Add-on (+₹)' },
+                          { key: 'a2Extra', label: 'A2 Paper Size Add-on (+₹)' },
+                          { key: 'face2Extra', label: '2 Faces / Couple Add-on (+₹)' },
+                          { key: 'face3Extra', label: '3 Faces / Family Add-on (+₹)' },
+                          { key: 'face4Extra', label: '4+ Faces / Group Add-on (+₹)' },
+                        ].map((field) => (
+                          <div key={field.key}>
+                            <label className="block font-bold text-[#3D3935] mb-1">{field.label}</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={customPricing[field.key]}
+                              onChange={(e) => setSettings({
+                                ...settings,
+                                customPricing: {
+                                  ...customPricing,
+                                  [field.key]: Math.max(0, Number(e.target.value))
+                                }
+                              })}
+                              className="w-full bg-[#FAF7F2] border border-[#E8E5DF] rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-[#1A1816]"
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Live Sample Price Preview */}
+                      <div className="bg-[#FAF7F2] p-3 rounded-2xl border border-[#E8E5DF] grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                        <div className="bg-white px-3 py-2 rounded-xl border border-[#E8E5DF]/70">
+                          <span className="text-[#6B6560] block">A4 Graphite (1 Face)</span>
+                          <strong className="text-sm text-[#1A1816]">₹{Number(customPricing.basePrice || 0).toLocaleString('en-IN')}</strong>
+                        </div>
+                        <div className="bg-white px-3 py-2 rounded-xl border border-[#E8E5DF]/70">
+                          <span className="text-[#6B6560] block">A3 Charcoal (2 Faces)</span>
+                          <strong className="text-sm text-[#1A1816]">₹{(Number(customPricing.basePrice || 0) + Number(customPricing.charcoalExtra || 0) + Number(customPricing.a3Extra || 0) + Number(customPricing.face2Extra || 0)).toLocaleString('en-IN')}</strong>
+                        </div>
+                        <div className="bg-white px-3 py-2 rounded-xl border border-[#E8E5DF]/70">
+                          <span className="text-[#6B6560] block">A2 Color (3 Faces)</span>
+                          <strong className="text-sm text-[#1A1816]">₹{(Number(customPricing.basePrice || 0) + Number(customPricing.colorExtra || 0) + Number(customPricing.a2Extra || 0) + Number(customPricing.face3Extra || 0)).toLocaleString('en-IN')}</strong>
+                        </div>
+                      </div>
                     </div>
 
                     <div className="pt-3 border-t border-[#E8E5DF] space-y-3">

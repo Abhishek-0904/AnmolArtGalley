@@ -93,6 +93,12 @@ app.get('/api/settings', async (req, res) => {
     }
 
     const s = rows[0];
+    let customPricing = null;
+    try {
+      customPricing = typeof s.custom_pricing === 'string' ? JSON.parse(s.custom_pricing) : (s.custom_pricing || null);
+    } catch {
+      customPricing = null;
+    }
     res.json({
       id: s.id,
       studioName: s.studio_name,
@@ -108,6 +114,7 @@ app.get('/api/settings', async (req, res) => {
       announcement: s.announcement,
       upiId: s.upi_id || 'dilipbhai-bhargav@ptyes',
       upiName: s.upi_name || 'ANMOL ARTS GALLERY',
+      customPricing,
     });
   } catch (err) {
     console.error('Error fetching settings:', err);
@@ -126,7 +133,7 @@ app.put('/api/settings', async (req, res) => {
         `UPDATE \`settings\` SET 
           studio_name = ?, tagline = ?, logo_letter = ?, whatsapp_number = ?, 
           instagram_handle = ?, instagram_url = ?, artist_name = ?, artist_title = ?, 
-          artist_bio = ?, artist_quote = ?, announcement = ?, upi_id = ?, upi_name = ?
+          artist_bio = ?, artist_quote = ?, announcement = ?, upi_id = ?, upi_name = ?, custom_pricing = ?
          WHERE id = 1`,
         [
           s.studioName,
@@ -142,6 +149,7 @@ app.put('/api/settings', async (req, res) => {
           s.announcement,
           s.upiId || 'dilipbhai-bhargav@ptyes',
           s.upiName || 'ANMOL ARTS GALLERY',
+          s.customPricing ? JSON.stringify(s.customPricing) : null,
         ]
       );
     } catch {

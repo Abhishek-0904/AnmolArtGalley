@@ -99,6 +99,7 @@ async function createTables() {
       \`admin_password\` VARCHAR(255) DEFAULT 'AnmolArtGallery',
       \`upi_id\` VARCHAR(255) DEFAULT 'dilipbhai-bhargav@ptyes',
       \`upi_name\` VARCHAR(255) DEFAULT 'ANMOL ARTS GALLERY',
+      \`custom_pricing\` JSON DEFAULT NULL,
       \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
@@ -111,6 +112,9 @@ async function createTables() {
   } catch {}
   try {
     await pool.query("ALTER TABLE `settings` ADD COLUMN `artist_quote` TEXT");
+  } catch {}
+  try {
+    await pool.query("ALTER TABLE `settings` ADD COLUMN `custom_pricing` JSON DEFAULT NULL");
   } catch {}
 
   // Artworks table
