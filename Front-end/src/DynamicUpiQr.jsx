@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 
 /**
  * DynamicUpiQr - Generates a dynamic NPCI UPI QR code with pre-filled amount
@@ -20,19 +20,23 @@ export default function DynamicUpiQr({
   className = ''
 }) {
   const [copied, setCopied] = useState(false);
-  const [imgError, setImgError] = useState(false);
+  const [qrStage, setQrStage] = useState(0); // 0: primary, 1: secondary, 2: staticFallback, 3: error
 
-  const cleanAmount = Number(amount) || 0;
+  const cleanAmount = Math.max(0, Number(amount) || 0);
   const tn = orderId ? `Order ${orderId}` : note;
 
   // Standard NPCI UPI URI
   const upiUri = cleanAmount > 0
-    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&am=${cleanAmount}&cu=INR&tn=${encodeURIComponent(tn)}`
+    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&am=${cleanAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(tn)}`
     : `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&cu=INR&tn=${encodeURIComponent(tn)}`;
 
   // Multi-source dynamic QR URL with automatic failover
   const primaryQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=8&data=${encodeURIComponent(upiUri)}`;
   const secondaryQrUrl = `https://quickchart.io/qr?text=${encodeURIComponent(upiUri)}&size=320&margin=2`;
+
+  useEffect(() => {
+    setQrStage(0);
+  }, [upiUri]);
 
   const handleCopyUpi = () => {
     try {
@@ -50,7 +54,7 @@ export default function DynamicUpiQr({
       <div className="flex items-center justify-between bg-white px-3 py-1.5 rounded-xl border border-[#E8E5DF] text-xs">
         <div className="flex items-center gap-1.5 text-left">
           <div className="w-6 h-6 rounded-full bg-[#1A1816] text-[#FAF7F2] font-serif font-bold text-xs flex items-center justify-center shrink-0">
-            A
+            {(upiName || 'A').trim().charAt(0).toUpperCase()}
           </div>
           <div>
             <p className="font-bold text-[#1A1816] text-[11px] leading-tight flex items-center gap-1">
@@ -71,30 +75,28 @@ export default function DynamicUpiQr({
 
       {/* QR Code Container */}
       <div className="relative inline-block mx-auto bg-white p-2.5 rounded-2xl shadow-md border border-[#E8E5DF]">
-        {!imgError ? (
+        {qrStage < 3 ? (
           <img
-            src={primaryQrUrl}
-            onError={(e) => {
-              if (e.target.src !== secondaryQrUrl) {
-                e.target.src = secondaryQrUrl;
-              } else if (staticFallback) {
-                e.target.src = staticFallback;
-              } else {
-                setImgError(true);
-              }
+            src={
+              qrStage === 0
+                ? primaryQrUrl
+                : qrStage === 1
+                  ? secondaryQrUrl
+                  : staticFallback
+            }
+            onError={() => {
+              if (qrStage === 0) setQrStage(1);
+              else if (qrStage === 1 && staticFallback) setQrStage(2);
+              else setQrStage(3);
             }}
             alt={`UPI QR Code for ₹${cleanAmount} to ${upiName}`}
             className="w-48 sm:w-52 h-48 sm:h-52 object-contain mx-auto rounded-xl"
             loading="eager"
           />
         ) : (
-          staticFallback && (
-            <img
-              src={staticFallback}
-              alt={`UPI QR Code to ${upiName}`}
-              className="w-48 sm:w-52 h-auto object-contain mx-auto rounded-xl"
-            />
-          )
+          <div className="w-48 sm:w-52 h-48 sm:h-52 flex items-center justify-center text-xs text-[#6B6560] bg-[#FAF7F2] rounded-xl p-4">
+            QR load nahi ho paya. Neeche UPI ID copy karke pay karein.
+          </div>
         )}
 
         {/* Amount badge on the QR container */}

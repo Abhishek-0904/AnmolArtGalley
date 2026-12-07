@@ -225,7 +225,6 @@ export default function App() {
 
   // View on Wall State
   const [wallArtwork, setWallArtwork] = useState(null);
-  const [wallFrameStyle, setWallFrameStyle] = useState('teak');
   const [wallScale, setWallScale] = useState('A3');
 
   // Custom order configurator state
@@ -332,6 +331,14 @@ export default function App() {
             }
           } else {
             dbSettings.customPricing = { ...DEFAULT_CUSTOM_PRICING, ...dbSettings.customPricing };
+          }
+          if (!dbSettings.artistImage) {
+            try {
+              const localSaved = JSON.parse(localStorage.getItem('anmol_settings') || '{}');
+              dbSettings.artistImage = localSaved.artistImage || '';
+            } catch {
+              dbSettings.artistImage = '';
+            }
           }
           setSettings(dbSettings);
         }
@@ -893,6 +900,10 @@ export default function App() {
   };
 
   const handleAddCustomToCart = () => {
+    if (!photoPreview) {
+      showToast('⚠️ Pehle Reference Photo upload karein!');
+      return;
+    }
     const mediumNames = { pencil: 'Graphite Pencil', charcoal: 'Dark Charcoal', color: 'Color Pencil' };
     const newItem = {
       id: 'custom-' + Date.now(),
@@ -901,7 +912,7 @@ export default function App() {
       dimensions: `${customSize} Size`,
       frame: 'Protective Roll Tube',
       price: customPrice,
-      image: photoPreview || 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=400&q=80',
+      image: photoPreview || '',
       qty: 1,
       isCustom: true
     };
@@ -1433,7 +1444,7 @@ export default function App() {
                 </h1>
                 
                 <p className="text-[#6B6560] text-sm sm:text-base lg:text-lg max-w-2xl mx-auto lg:mx-0 leading-relaxed font-light">
-                  Discover authentic original sketches ready to hang, or turn your favorite personal photos into hyper-realistic portraits. Framed carefully and delivered safely across India.
+                  Discover authentic original sketches, or turn your favorite personal photos into hyper-realistic portraits. Packed carefully in protective roll tubes and delivered safely across India.
                 </p>
 
                 <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center lg:justify-start pt-2">
@@ -1842,7 +1853,7 @@ export default function App() {
 
                 {/* 4. Photo Upload */}
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[#3D3935] mb-1">4. Reference Photo (Optional here, can send on WhatsApp)</label>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[#3D3935] mb-1">4. Reference Photo <span className="text-red-500">*</span> (Cart ke liye photo zaroori hai)</label>
                   <div className="border border-dashed border-[#A49E97] rounded-xl p-4 bg-white text-center">
                     <input
                       type="file"
@@ -1922,10 +1933,16 @@ export default function App() {
                     <span>💬 Order via WhatsApp Directly</span>
                   </button>
                   <button
+                    type="button"
                     onClick={handleAddCustomToCart}
-                    className="w-full py-2.5 border border-[#1A1816] text-[#1A1816] hover:bg-[#1A1816] hover:text-white rounded-xl text-xs font-semibold transition active:scale-98 cursor-pointer"
+                    disabled={!photoPreview}
+                    className={`w-full py-2.5 border rounded-xl text-xs font-semibold transition ${
+                      photoPreview
+                        ? 'border-[#1A1816] text-[#1A1816] hover:bg-[#1A1816] hover:text-white active:scale-98 cursor-pointer'
+                        : 'border-[#E8E5DF] bg-[#FAF7F2] text-[#A49E97] cursor-not-allowed'
+                    }`}
                   >
-                    🛒 Add Custom Portrait to Cart
+                    {photoPreview ? '🛒 Add Custom Portrait to Cart' : '📸 Upload Photo First to Add to Cart'}
                   </button>
                 </div>
               </div>
@@ -1942,7 +1959,7 @@ export default function App() {
               <div className="lg:col-span-5">
                 <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden aspect-[4/5] max-w-sm mx-auto shadow-xl border border-[#E8E5DF] group">
                   <img 
-                    src={artistImg} 
+                    src={settings.artistImage || artistImg} 
                     alt={settings.artistName || 'Anmol - Fine Artist'} 
                     className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
                   />
@@ -2692,6 +2709,41 @@ export default function App() {
                     </div>
 
                     <div>
+                      <label className="block font-bold text-[#3D3935] mb-1">Artist Profile Photo (About Section)</label>
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 bg-[#FAF7F2] p-3 rounded-2xl border border-[#E8E5DF]">
+                        <img
+                          src={settings.artistImage || artistImg}
+                          alt="Artist Preview"
+                          className="w-14 h-16 object-cover rounded-xl border border-[#E8E5DF] flex-shrink-0"
+                        />
+                        <div className="flex-1 space-y-2 w-full">
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              const file = e.target.files[0];
+                              if (file) {
+                                const reader = new FileReader();
+                                reader.onload = (evt) => setSettings({ ...settings, artistImage: evt.target.result });
+                                reader.readAsDataURL(file);
+                              }
+                            }}
+                            className="w-full text-xs text-[#6B6560] file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-[#1A1816] file:text-white hover:file:bg-[#B87333] cursor-pointer"
+                          />
+                          {settings.artistImage && (
+                            <button
+                              type="button"
+                              onClick={() => setSettings({ ...settings, artistImage: '' })}
+                              className="text-[11px] text-red-600 hover:underline font-semibold cursor-pointer"
+                            >
+                              ↺ Reset to Default Photo
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
                       <label className="block font-bold text-[#3D3935] mb-1">About Artist Quote (Big Heading)</label>
                       <textarea
                         rows="2"
@@ -3423,109 +3475,24 @@ export default function App() {
                 style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.30), transparent)' }}
               />
 
-              {/* === HANGING SYSTEM: Nail + Wire + Frame === */}
-              <div className="relative flex flex-col items-center" style={{ marginTop: '-20px' }}>
-
-                {/* Nail head on wall */}
-                <div style={{
-                  width: '14px',
-                  height: '10px',
-                  borderRadius: '50% 50% 40% 40%',
-                  background: 'radial-gradient(circle at 40% 35%, #d4c4a0, #7a6040)',
-                  boxShadow: '0 2px 4px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.3)',
-                  zIndex: 10,
-                  position: 'relative',
-                }} />
-
-                {/* Wire going down from nail — two angled lines forming a V */}
-                <div style={{ position: 'relative', width: '80px', height: '28px', marginTop: '-1px' }}>
-                  {/* Left wire */}
-                  <div style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: 0,
-                    width: '1.5px',
-                    height: '32px',
-                    background: 'linear-gradient(to bottom, #a89060, #c8aa78)',
-                    transformOrigin: 'top center',
-                    transform: 'rotate(-22deg)',
-                    opacity: 0.85,
-                  }} />
-                  {/* Right wire */}
-                  <div style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: 0,
-                    width: '1.5px',
-                    height: '32px',
-                    background: 'linear-gradient(to bottom, #a89060, #c8aa78)',
-                    transformOrigin: 'top center',
-                    transform: 'rotate(22deg)',
-                    opacity: 0.85,
-                  }} />
-                </div>
-
-                {/* Framed Artwork */}
+              {/* === UNFRAMED ARTWORK WALL PREVIEW === */}
+              <div className="relative flex flex-col items-center">
                 <div
-                  className={`transition-all duration-500 relative ${
+                  className={`transition-all duration-500 relative bg-white p-1.5 sm:p-2 ${
                     wallScale === 'A4' ? 'w-36 sm:w-48' : (wallScale === 'A3' ? 'w-52 sm:w-72' : 'w-64 sm:w-96')
                   }`}
                   style={{
-                    boxShadow: '0 30px 70px rgba(0,0,0,0.55), 0 10px 30px rgba(0,0,0,0.35), 4px 8px 20px rgba(0,0,0,0.25), -2px 2px 8px rgba(0,0,0,0.15)',
-                    filter: 'drop-shadow(0 20px 25px rgba(0,0,0,0.4))',
+                    boxShadow: '0 25px 60px rgba(0,0,0,0.50), 0 10px 25px rgba(0,0,0,0.32), 2px 6px 14px rgba(0,0,0,0.22)',
                   }}
                 >
-                  {/* Outer Frame Border */}
-                  <div className={`transition-colors duration-300 ${
-                    wallFrameStyle === 'teak'
-                      ? 'p-2.5 sm:p-3'
-                      : wallFrameStyle === 'black'
-                        ? 'p-2.5 sm:p-3'
-                        : wallFrameStyle === 'white'
-                          ? 'p-2.5 sm:p-3'
-                          : 'p-0'
-                  }`}
-                    style={{
-                      background:
-                        wallFrameStyle === 'teak'
-                          ? 'linear-gradient(145deg, #c8824a 0%, #7a4820 30%, #a86030 60%, #6b3a18 100%)'
-                          : wallFrameStyle === 'black'
-                            ? 'linear-gradient(145deg, #3a3733 0%, #0f0e0d 50%, #2a2825 100%)'
-                            : wallFrameStyle === 'white'
-                              ? 'linear-gradient(145deg, #ffffff 0%, #d8d5d0 50%, #f0ece6 100%)'
-                              : 'transparent',
-                      boxShadow:
-                        wallFrameStyle !== 'none'
-                          ? 'inset 0 2px 4px rgba(255,255,255,0.15), inset 0 -2px 4px rgba(0,0,0,0.3)'
-                          : 'none',
-                    }}
-                  >
-                    {/* White Matting (Passepartout) */}
-                    {wallFrameStyle !== 'none' && (
-                      <div style={{
-                        padding: '10px',
-                        background: '#f8f5ef',
-                        boxShadow: 'inset 0 2px 6px rgba(0,0,0,0.15)',
-                      }}>
-                        <img
-                          src={wallArtwork.image}
-                          alt={wallArtwork.title}
-                          className="w-full h-auto object-cover block"
-                          style={{ display: 'block' }}
-                        />
-                      </div>
-                    )}
-                    {wallFrameStyle === 'none' && (
-                      <img
-                        src={wallArtwork.image}
-                        alt={wallArtwork.title}
-                        className="w-full h-auto object-cover block"
-                      />
-                    )}
-                  </div>
+                  <img
+                    src={wallArtwork.image}
+                    alt={wallArtwork.title}
+                    className="w-full h-auto object-cover block"
+                  />
                 </div>
 
-                {/* Floor shadow under frame — ellipse blur */}
+                {/* Wall shadow under artwork */}
                 <div style={{
                   width: wallScale === 'A4' ? '140px' : wallScale === 'A3' ? '220px' : '300px',
                   height: '14px',
@@ -3550,32 +3517,8 @@ export default function App() {
 
             {/* Modal Controls Toolbar */}
             <div className="p-4 sm:p-5 bg-white border-t border-[#E8E5DF] flex flex-col sm:flex-row justify-between items-center gap-4">
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <span className="text-xs font-bold text-[#6B6560]">Frame:</span>
-                <div className="flex gap-1.5 flex-1">
-                  {[
-                    { id: 'teak', label: 'Teak Wood', color: '#8B5A2B' },
-                    { id: 'black', label: 'Matte Black', color: '#1A1816' },
-                    { id: 'white', label: 'Minimal White', color: '#FFFFFF' },
-                    { id: 'none', label: 'No Frame', color: '#E8E5DF' }
-                  ].map(fr => (
-                    <button
-                      key={fr.id}
-                      onClick={() => setWallFrameStyle(fr.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 ${
-                        wallFrameStyle === fr.id 
-                          ? 'border-[#1A1816] bg-[#1A1816] text-white shadow-sm' 
-                          : 'border-[#E8E5DF] bg-[#FAF7F2] text-[#3D3935] hover:border-[#1A1816]'
-                      }`}
-                    >
-                      <span className="w-2.5 h-2.5 rounded-full border border-gray-400 inline-block" style={{ backgroundColor: fr.color }}></span>
-                      <span className="hidden sm:inline">{fr.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+              <div className="flex items-center gap-2 w-full sm:w-auto justify-center sm:justify-start">
+                <span className="text-xs font-bold text-[#6B6560]">Size:</span>
                 <div className="flex items-center gap-1 border border-[#E8E5DF] rounded-xl p-0.5 bg-[#FAF7F2] text-xs font-bold">
                   {[
                     { id: 'A4', label: 'A4', sub: 'Standard' },
@@ -3594,18 +3537,17 @@ export default function App() {
                     </button>
                   ))}
                 </div>
-
-                <button
-                  onClick={() => {
-                    handleAddToCart(wallArtwork);
-                    setWallArtwork(null);
-                  }}
-                  className="px-5 py-2.5 bg-[#B87333] hover:bg-[#8C5220] text-white rounded-xl text-xs font-bold shadow transition flex items-center gap-1.5"
-                >
-                  <span>Add to Cart (₹{wallArtwork.price.toLocaleString('en-IN')})</span>
-                </button>
               </div>
 
+              <button
+                onClick={() => {
+                  handleAddToCart(wallArtwork);
+                  setWallArtwork(null);
+                }}
+                className="w-full sm:w-auto px-5 py-2.5 bg-[#B87333] hover:bg-[#8C5220] text-white rounded-xl text-xs font-bold shadow transition flex items-center justify-center gap-1.5"
+              >
+                <span>Add to Cart (₹{wallArtwork.price.toLocaleString('en-IN')})</span>
+              </button>
             </div>
 
           </div>
@@ -3640,7 +3582,13 @@ export default function App() {
               ) : (
                 cart.map((item, idx) => (
                   <div key={idx} className="bg-white p-3 rounded-xl border border-[#E8E5DF] flex gap-3 items-center">
-                    <img src={item.image} alt={item.title} className="w-14 h-14 object-cover rounded-lg flex-shrink-0" />
+                    {item.image ? (
+                      <img src={item.image} alt={item.title} className="w-14 h-14 object-cover rounded-lg flex-shrink-0" />
+                    ) : (
+                      <div className="w-14 h-14 rounded-lg flex-shrink-0 bg-[#FAF7F2] border border-[#E8E5DF] flex items-center justify-center text-xl">
+                        🎨
+                      </div>
+                    )}
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-bold text-[#1A1816] truncate">{item.title}</p>
                       <p className="text-[10px] text-[#6B6560]">{item.dimensions}</p>

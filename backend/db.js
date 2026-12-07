@@ -95,6 +95,7 @@ async function createTables() {
       \`artist_title\` VARCHAR(255) DEFAULT 'Lead Fine Artist & Charcoal Specialist',
       \`artist_bio\` TEXT,
       \`artist_quote\` TEXT,
+      \`artist_image\` MEDIUMTEXT DEFAULT NULL,
       \`announcement\` TEXT,
       \`admin_password\` VARCHAR(255) DEFAULT 'AnmolArtGallery',
       \`upi_id\` VARCHAR(255) DEFAULT 'dilipbhai-bhargav@ptyes',
@@ -115,6 +116,9 @@ async function createTables() {
   } catch {}
   try {
     await pool.query("ALTER TABLE `settings` ADD COLUMN `custom_pricing` JSON DEFAULT NULL");
+  } catch {}
+  try {
+    await pool.query("ALTER TABLE `settings` ADD COLUMN `artist_image` MEDIUMTEXT DEFAULT NULL");
   } catch {}
 
   // Artworks table
